@@ -255,35 +255,10 @@ two `<br>`. HTML with nothing but inline elements in it, e.g. text with
 one link, is read by its lines the way plain text is. Hiccup that you've
 built stays as it is.
 
-Each of these has options, whose vars hold the defaults:
-
-- `:paragraph-length` for the paragraphs, where 0 makes every line a
-  paragraph
-- `:list-length`, `:ordered-list-starts`, `:ordered-list-delimiters` and
-  `:bullet-list-markers` for the lists
-- `:rule-characters` and `:rule-length` for the rules
-- `:autolinks`, `:autolink-schemes`, `:autolink-trailing` and
-  `:www-scheme` for the links
-- `:inline-tags` for the elements that text read by its lines can hold,
-  and `:literal-tags` for those whose text gets no rules or links
-- `:rules-in-html?` and `:autolinks-in-html?`, false to make rules or
-  links in plain text alone
-
-For example, to take a numbered list from any start, and to link only
-the addresses that have a scheme:
-
-```clojure
-(html/hiccup "7. Seven\n8. Eight, see www.example.com or https://example.com"
-             {:ordered-list-starts nat-int?
-              :autolinks           #{:url}})
-;; => ([:ol {:start "7"}
-;;      [:li {} "Seven"]
-;;      [:li {} "Eight, see www.example.com or "
-;;       [:a {:href "https://example.com"} "https://example.com"]]])
-```
-
-To leave text as it's written, pass `html/verbatim`, alone or merged
-with the options that you want:
+Each of these has options, from `:paragraph-length` to `:www-scheme`,
+which `html/default-options` lists with their defaults. To leave text as
+it's written, pass `html/verbatim`, alone or merged with the options that
+you want:
 
 ```clojure
 (html/hiccup "1. one\n2. two" html/verbatim)

@@ -673,14 +673,9 @@
   what isn't allowed, unless :trusted-element-fn? is true. An element
   that it returns as it was given is kept.
 
-  Plain text is read by its lines. A blank line starts a paragraph, and so
-  does the line break beside a line of :paragraph-length, while shorter
-  lines in a row keep their line breaks. Numbered or bulleted lines become
-  a list, and a line of dashes an hr. HTML with nothing but :inline-tags
-  in it is read the same way. A bare web or email address becomes a link,
-  and so does one in HTML, where a line of dashes becomes an hr too. The
-  vars from paragraph-length to www-scheme are the options for each of
-  these, and verbatim switches them all off.
+  Plain text is read by its lines into paragraphs, lists and rules, and a
+  bare address becomes a link, in HTML too. The vars from paragraph-length
+  to www-scheme are the options for it, and verbatim switches it all off.
 
   Text is decoded, e.g. &lt; is <, so use a renderer that escapes text.
   With :plain-text?, any string is read as plain text, e.g. a summary that

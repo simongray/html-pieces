@@ -5,7 +5,6 @@
   A line is a vector of Hiccup nodes, and a blank line is an empty one, so
   that text with links and emphasis in it is read like text alone."
   (:require [clojure.string :as str]
-            [dk.simongray.html-pieces.tokenizer :as tokenizer]
             [dk.simongray.html-pieces.tree :as tree]
             [dk.simongray.html-pieces.whitespace :as whitespace]))
 
@@ -242,17 +241,6 @@
       :else
       [x])))
 
-;; the first character tells for nearly every text that it's no rule
-(defn- rule-text?
-  "Whether the text `s` is a rule by `opts`, but for the whitespace at its
-  ends."
-  [s {:keys [rule-characters] :as opts}]
-  (let [n (count s)
-        i (tokenizer/skip-whitespace s n 0)]
-    (and (< i n)
-         (contains? rule-characters (tokenizer/char-at s n i))
-         (rule? [(whitespace/strip s)] opts))))
-
 (defn- ruled-nodes
   "The parsed `nodes` with each rule among them as an hr, and the elements
   among them ruled, by `opts`."
@@ -267,9 +255,9 @@
   rule is the only text of a p, or text of its own between two br
   elements, and never in an element of :literal-tags."
   [nodes {:keys [rule-characters literal-tags] :as opts}]
-  (if (and (seq rule-characters)
-           (allowed? opts :hr)
-           (some #(tree/some-text? (fn [s] (rule-text? s opts)) % literal-tags)
-                 nodes))
-    (ruled-nodes nodes opts)
-    nodes))
+  (let [rule-text? #(rule? [(whitespace/strip %)] opts)]
+    (if (and (seq rule-characters)
+             (allowed? opts :hr)
+             (some #(tree/some-text? rule-text? % literal-tags) nodes))
+      (ruled-nodes nodes opts)
+      nodes)))
