@@ -169,9 +169,10 @@
 ;; line break and the embedded content but images, and with the font, tt
 ;; and strike of older pages
 (def inline-tags
-  "The elements that text can hold and still be read by its lines, like
-  plain text. With none, text with any element in it is HTML, whose line
-  feeds are spaces."
+  "The elements that are part of the text around them. Text with only these
+  in it is read by its lines, like plain text, and they're part of the
+  runs of text that :bare-text-fn is given. With none, text with any
+  element in it is HTML, whose line feeds are spaces."
   #{:a :abbr :b :bdi :bdo :cite :code :data :del :dfn :em :font :i :img :ins
     :kbd :mark :q :s :samp :small :span :strike :strong :sub :sup :time :tt
     :u :var :wbr})
@@ -229,7 +230,11 @@
   - :rules-in-html?, false to make an hr of a rule only in plain text and
     in HTML that's read by its lines
   - :autolinks-in-html?, false to make links only of the addresses in
-    plain text"
+    plain text
+  - :bare-text-fn, a function of the text of HTML that's outside any
+    block, e.g. paragraphs to put it in a p. It's given each run of such
+    text as a vector of parsed nodes, before they're sanitized, and gives
+    the Hiccup to put in its place, which is sanitized with the rest."
   {:max-depth               max-depth
    :allowed-tags            allowed-tags
    :dropped-tags            dropped-tags
@@ -256,6 +261,7 @@
    :ellipsis                "…"
    :rules-in-html?          true
    :autolinks-in-html?      true
+   :bare-text-fn            nil
    :paragraph-length        paragraph-length
    :list-length             list-length
    :ordered-list-starts     ordered-list-starts
@@ -283,6 +289,21 @@
    :rule-characters         #{}
    :inline-tags             #{}
    :autolinks               #{}})
+
+(defn paragraphs
+  "The `nodes` of a run of bare text in a p, as a :bare-text-fn. With `n`,
+  a paragraph ends at `n` br elements in a row or more, which are left
+  out.
+
+      (hiccup \"one<br><br>two\" {:bare-text-fn #(paragraphs % 2)})
+      ;; => ([:p {} \"one\"] [:p {} \"two\"])
+
+  The p is without the whitespace at its ends, and nodes without text
+  stay as they are, e.g. an image alone."
+  ([nodes]
+   (paragraphs nodes ##Inf))
+  ([nodes n]
+   (plain/paragraphs nodes n)))
 
 (defn- options
   "The `opts` with the defaults of the keys that they leave out or give as
@@ -511,17 +532,19 @@
 (defn- html-nodes
   "The nodes of the HTML `s`, parsed with `opts`. Text on several lines
   with nothing but :inline-tags in it is read by its lines, like plain
-  text. Other HTML gets an hr for each rule in its text."
-  [s {:keys [max-depth inline-tags rules-in-html?] :as opts}]
+  text. Other HTML gets an hr for each rule in its text, and what
+  :bare-text-fn gives in the place of its text outside any block."
+  [s {:keys [max-depth inline-tags rules-in-html? bare-text-fn] :as opts}]
   (let [nodes (tree/build (tokenizer/tokens s) max-depth)
         lines (when (and (seq inline-tags)
                          (str/includes? s "\n")
                          (plain/inline? nodes inline-tags))
                 (plain/node-lines nodes))]
-    (cond
-      (next (remove empty? lines)) (plain/blocks lines opts)
-      rules-in-html?               (plain/ruled nodes opts)
-      :else                        nodes)))
+    (if (next (remove empty? lines))
+      (plain/blocks lines opts)
+      (cond-> nodes
+        rules-in-html? (plain/ruled opts)
+        bare-text-fn   (plain/with-bare-text opts)))))
 
 (defn- nodes-of
   "The nodes of `x`, which is a string, a node or nodes. A string is parsed
@@ -676,6 +699,8 @@
   Plain text is read by its lines into paragraphs, lists and rules, and a
   bare address becomes a link, in HTML too. The vars from paragraph-length
   to www-scheme are the options for it, and verbatim switches it all off.
+  With paragraphs as the :bare-text-fn, the text of HTML that's outside
+  any block becomes a paragraph too.
 
   Text is decoded, e.g. &lt; is <, so use a renderer that escapes text.
   With :plain-text?, any string is read as plain text, e.g. a summary that

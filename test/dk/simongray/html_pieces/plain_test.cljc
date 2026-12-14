@@ -218,6 +218,55 @@
            (html/hiccup "one\n---\n<b>two</b> https://example.com" opts))
         "and HTML that's read by its lines gets its rules")))
 
+(deftest text-outside-any-block
+  (let [opts {:bare-text-fn html/paragraphs}]
+    (testing "becomes a paragraph, with its inline elements and line breaks"
+      (is (= [[:p {} "Notes."] [:hr {}] [:p {} "Hosted by Ann."]]
+             (html/hiccup "Notes.<hr><p>Hosted by Ann.</p>" opts)))
+      (is (= [[:p {} "Hi " [:b {} "there"]]] (html/hiccup " Hi <b>there</b>\n" opts))
+          "without the whitespace at its ends")
+      (is (= [[:p {} "one" [:br {}] [:br {}] "two"]] (html/hiccup "one<br><br>two" opts)))
+      (is (= [[:p {} "one"] [:p {} "two"] [:p {} "three"]] (html/hiccup "<p>one</p>two<p>three</p>" opts))
+          "between two blocks too"))
+    (testing "with its rules and its links"
+      (is (= [[:p {} "above"] [:hr {}] [:p {} "See " [:a {:href "https://example.com"} "https://example.com"]]]
+             (html/hiccup "above<br>-----<br>See https://example.com" opts))))
+    (testing "unless it holds no text"
+      (is (= [[:p {} "one"] [:br {}] [:img {:src "https://example.com/a.png"}] "\n" [:p {} "two"]]
+             (html/hiccup "<p>one</p><br><img src=https://example.com/a.png>\n<p>two</p>" opts))))
+    (testing "nor does an element with a block in it, or the text in an element"
+      (is (= [[:p {} "one"] [:span {} [:p {} "two"]]] (html/hiccup "one<span><p>two</p></span>" opts)))
+      (is (= [[:div {} "one" [:br {}] "two"]] (html/hiccup "<div>one<br>two</div>" opts))))
+    (testing "by the :inline-tags"
+      (is (= [[:p {} "one"] [:b {} "two"]] (html/hiccup "one <b>two</b>" (assoc opts :inline-tags #{:a})))))
+    (testing "as text and as Markdown"
+      (is (= "one\n\ntwo" (html/text "<div>one</div>two" opts)))
+      (is (= "one\n\n**two**" (html/markdown "<p>one</p><br><b>two</b>" opts)))))
+  (testing "ends a paragraph at its line breaks, which are left out"
+    (is (= [[:p {} "one" [:br {}] "two"] [:p {} "three"]]
+           (html/hiccup "<br><br>one<br>two<br>\n<br>three<br><br><br>" {:bare-text-fn #(html/paragraphs % 2)})))
+    (is (= [[:p {} "one"] [:img {:src "https://example.com/a.png"}] [:p {} "two"]]
+           (html/hiccup "one<br><br><img src=https://example.com/a.png><br><br>two" {:bare-text-fn #(html/paragraphs % 2)}))
+        "but for what holds no text")
+    (is (= [[:p {} "one"] [:p {} "two"]] (html/hiccup "one<br>two" {:bare-text-fn #(html/paragraphs % 1)}))))
+  (testing "is what any :bare-text-fn gives, sanitized with the rest"
+    (is (= [[:blockquote {} "Hi " [:b {} "there"]] [:p {} "Bye"]]
+           (html/hiccup "Hi <b onclick=x()>there</b><p>Bye</p>" {:bare-text-fn #(into [:blockquote.x {:onclick "x()"}] %)}))
+        "an element")
+    (is (= ["Hi" "!" [:p {} "Bye"]]
+           (html/hiccup "Hi<p>Bye</p>" {:bare-text-fn #(list (first %) [:script "x()"] "!")}))
+        "or nodes")
+    (is (= [[:p {} "Bye"]] (html/hiccup "Hi<p>Bye</p>" {:bare-text-fn (constantly nil)}))
+        "or nothing")
+    (is (= [["Hi " [:b {:onclick "x()"} "there"] "\n"]]
+           (let [seen (atom [])]
+             (html/hiccup "Hi <b onclick=x()>there</b>\n<p>Bye</p>\n" {:bare-text-fn #(do (swap! seen conj %) %)})
+             @seen))
+        "given each run that holds text, as it's parsed"))
+  (testing "stays as it's written without a :bare-text-fn"
+    (is (= ["Hi " [:b {} "there"]] (html/hiccup "Hi <b>there</b>")))
+    (is (= "Hi <b>there</b>" (html/sanitize "Hi <b>there</b>")))))
+
 (deftest text-as-its-written
   (testing "with verbatim, as before plain text was read by its lines"
     (let [text (str long-line "\n1. one\n2. two\n---\n- a\n- b\nhttps://example.com")]

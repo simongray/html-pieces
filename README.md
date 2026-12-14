@@ -255,6 +255,21 @@ two `<br>`. HTML with nothing but inline elements in it, e.g. text with
 one link, is read by its lines the way plain text is. Hiccup that you've
 built stays as it is.
 
+Some HTML has text outside any block, e.g. show notes that a host has
+added a `<p>` after. It stays as it's written, since a piece of HTML is
+often part of a line, e.g. one link. To make paragraphs of it, pass
+`html/paragraphs` as the `:bare-text-fn`:
+
+```clojure
+(html/hiccup "Our guest is Ann.<hr><p>Hosted by Bo.</p>"
+             {:bare-text-fn html/paragraphs})
+;; => ([:p {} "Our guest is Ann."] [:hr {}] [:p {} "Hosted by Bo."])
+```
+
+With `#(html/paragraphs % 2)`, two `<br>` in a row end a paragraph. Any
+function will do: it's given each run of such text as parsed nodes, and
+what it returns is sanitized with the rest.
+
 Each of these has options, from `:paragraph-length` to `:www-scheme`,
 which `html/default-options` lists with their defaults. To leave text as
 it's written, pass `html/verbatim`, alone or merged with the options that

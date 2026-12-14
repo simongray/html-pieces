@@ -186,14 +186,18 @@
   [nodes]
   (every? #(and (string? %) (whitespace/blank? %)) nodes))
 
+(defn- br?
+  "Whether the parsed node `x` is a br."
+  [x]
+  (and (vector? x) (= :br (x 0))))
+
 (defn- runs
   "The `children` of an element in the runs between their rules: a vector
   of nodes for each run, and :rule for each rule, which is text of its own
   between two br elements or the ends that's a rule by `opts`. A run loses
   the line breaks next to a rule."
   [children opts]
-  (let [br?      #(and (vector? %) (= :br (% 0)))
-        ruling?  #(rule? (stripped %) opts)
+  (let [ruling?  #(rule? (stripped %) opts)
         trimmed  #(->> %
                        (drop-while blank?)
                        reverse
@@ -260,4 +264,50 @@
              (allowed? opts :hr)
              (some #(tree/some-text? rule-text? % literal-tags) nodes))
       (ruled-nodes nodes opts)
+      nodes)))
+
+(defn- pieces
+  "The `run` of nodes in the pieces between its breaks: `n` br elements in
+  a row or more, with or without whitespace between them, which are left
+  out."
+  [run n]
+  (loop [found [] piece [] held [] brs 0 nodes run]
+    (if-let [[x & more] (seq nodes)]
+      (cond
+        (br? x)                       (recur found piece (conj held x) (inc brs) more)
+        (and (pos? brs) (blank? [x])) (recur found piece (conj held x) brs more)
+        (<= n brs)                    (recur (conj found piece) [x] [] 0 more)
+        :else                         (recur found (-> piece (into held) (conj x)) [] 0 more))
+      (conj found (if (<= n brs) piece (into piece held))))))
+
+(defn- text?
+  "Whether the `nodes` hold any text but whitespace."
+  [nodes]
+  (some #(tree/some-text? (complement whitespace/blank?) % nil) nodes))
+
+(defn paragraphs
+  "The `run` of bare text as paragraphs: a p for each piece of it between
+  `n` br elements in a row or more, without the whitespace at its ends. A
+  piece without text stays as it is, e.g. an image alone."
+  [run n]
+  (mapcat #(if (text? %) [(into [:p {}] (stripped %))] %)
+          (pieces run n)))
+
+;; most HTML has its text in blocks, and stays as it is
+(defn with-bare-text
+  "The parsed `nodes` with what the :bare-text-fn of `opts` gives in the
+  place of each run of bare text among them: Hiccup, read by their
+  :shorthand?. A run is text, br elements and elements of their
+  :inline-tags that hold nothing else. The function is given each run
+  that holds text, as a vector of nodes."
+  [nodes {:keys [bare-text-fn inline-tags shorthand?]}]
+  (let [tags     (conj inline-tags :br)
+        bare?    #(inline? [%] tags)
+        replaced (fn [run]
+                   (if (and (bare? (first run)) (text? run))
+                     (mapcat #(tree/canonical % shorthand?)
+                             (tree/nodes (bare-text-fn run)))
+                     run))]
+    (if (some #(and (bare? %) (text? [%])) nodes)
+      (into [] (comp (partition-by bare?) (mapcat replaced)) nodes)
       nodes)))
