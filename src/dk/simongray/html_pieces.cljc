@@ -20,7 +20,9 @@
     of its body, and :max-depth would have to be applied while reading the
     DOM"
   (:require [clojure.string :as str]
+            [dk.simongray.html-pieces.autolink :as autolink]
             [dk.simongray.html-pieces.commonmark :as commonmark]
+            [dk.simongray.html-pieces.plain :as plain]
             [dk.simongray.html-pieces.render :as render]
             [dk.simongray.html-pieces.serializer :as serializer]
             [dk.simongray.html-pieces.tokenizer :as tokenizer]
@@ -121,6 +123,83 @@
   "The elements that link somewhere when they have an href."
   #{:a :area :link})
 
+;; RFC 5322, 2.1.1: text that's wrapped by hand or by a program keeps its
+;; lines to 78 characters, so a longer line is one that its writer ended.
+;; A column of text holds about as many, so such a line is prose.
+(def paragraph-length
+  "How long a line of plain text is, at the least, for the line break
+  before or after it to start a paragraph.
+
+  Shorter lines in a row stay one paragraph with line breaks, e.g. credits
+  or a tracklist. With 0 every line is a paragraph, and with ##Inf none
+  is."
+  80)
+
+(def list-length
+  "How many lines in a row make a list of plain text, at the least."
+  2)
+
+(def ordered-list-starts
+  "The numbers that an ordered list of plain text starts from: a set, or
+  any function of the number, e.g. nat-int? for any start."
+  #{0 1})
+
+(def ordered-list-delimiters
+  "The characters after the number of an item in an ordered list of plain
+  text. With none, numbered lines are never a list."
+  #{\. \)})
+
+(def bullet-list-markers
+  "The characters that start an item of a bulleted list in plain text: the
+  hyphen, the asterisk and the bullet. With none, such lines are never a
+  list."
+  #{\- \* \•})
+
+(def rule-characters
+  "The characters that a rule is written with, in plain text and in HTML:
+  - _ * = ~, the en and em dashes, and the light and heavy lines of box
+  drawing. With none, no line is a rule."
+  #{\- \_ \* \= \~ \– \— \─ \━})
+
+(def rule-length
+  "How many of its character a rule takes, at the least."
+  3)
+
+;; HTML Standard, 3.2.5.2.5 (2026-10-09): phrasing content, without the
+;; line break and the embedded content but images, and with the font, tt
+;; and strike of older pages
+(def inline-tags
+  "The elements that text can hold and still be read by its lines, like
+  plain text. With none, text with any element in it is HTML, whose line
+  feeds are spaces."
+  #{:a :abbr :b :bdi :bdo :cite :code :data :del :dfn :em :font :i :img :ins
+    :kbd :mark :q :s :samp :small :span :strike :strong :sub :sup :time :tt
+    :u :var :wbr})
+
+(def literal-tags
+  "The elements whose text stays as it's written: no address in it becomes
+  a link, and no line of it a rule."
+  #{:a :code :pre})
+
+(def autolinks
+  "The kinds of bare address that become links, in plain text and in HTML:
+  :url for a URL with one of the autolink-schemes, :www for one that starts
+  with www. instead, and :email. With none, no address becomes a link."
+  #{:url :www :email})
+
+(def autolink-schemes
+  "The schemes of the bare URLs that become links."
+  #{"http" "https"})
+
+(def autolink-trailing
+  "The punctuation that isn't part of a bare URL when it ends it, since it
+  mostly belongs to the sentence."
+  #{\? \! \. \, \: \* \_ \~})
+
+(def www-scheme
+  "The scheme of the link that a bare address starting with www. gets."
+  "http")
+
 (def default-options
   "The default of each option. Most are vars of the same name, and the
   others are:
@@ -146,31 +225,64 @@
     it
   - :body?, false for links to take only the elements in the head of a
     page
-  - :ellipsis, what excerpt puts where it cuts the text"
-  {:max-depth           max-depth
-   :allowed-tags        allowed-tags
-   :dropped-tags        dropped-tags
-   :allowed-attributes  allowed-attributes
-   :dropped-rels        dropped-rels
-   :allowed-schemes     allowed-schemes
-   :url-attributes      url-attributes
-   :url-list-attributes url-list-attributes
-   :base-url            nil
-   :url-fn              identity
-   :element-fn          nil
-   :trusted-element-fn? false
-   :heading-level       nil
-   :paragraph-tags      paragraph-tags
-   :line-tags           line-tags
-   :max-quote-depth     max-quote-depth
-   :links?              false
-   :quirks?             true
-   :shorthand?          true
-   :plain-text?         false
-   :link-tags           link-tags
-   :rel                 nil
-   :body?               true
-   :ellipsis            "…"})
+  - :ellipsis, what excerpt puts where it cuts the text
+  - :rules-in-html?, false to make an hr of a rule only in plain text and
+    in HTML that's read by its lines
+  - :autolinks-in-html?, false to make links only of the addresses in
+    plain text"
+  {:max-depth               max-depth
+   :allowed-tags            allowed-tags
+   :dropped-tags            dropped-tags
+   :allowed-attributes      allowed-attributes
+   :dropped-rels            dropped-rels
+   :allowed-schemes         allowed-schemes
+   :url-attributes          url-attributes
+   :url-list-attributes     url-list-attributes
+   :base-url                nil
+   :url-fn                  identity
+   :element-fn              nil
+   :trusted-element-fn?     false
+   :heading-level           nil
+   :paragraph-tags          paragraph-tags
+   :line-tags               line-tags
+   :max-quote-depth         max-quote-depth
+   :links?                  false
+   :quirks?                 true
+   :shorthand?              true
+   :plain-text?             false
+   :link-tags               link-tags
+   :rel                     nil
+   :body?                   true
+   :ellipsis                "…"
+   :rules-in-html?          true
+   :autolinks-in-html?      true
+   :paragraph-length        paragraph-length
+   :list-length             list-length
+   :ordered-list-starts     ordered-list-starts
+   :ordered-list-delimiters ordered-list-delimiters
+   :bullet-list-markers     bullet-list-markers
+   :rule-characters         rule-characters
+   :rule-length             rule-length
+   :inline-tags             inline-tags
+   :literal-tags            literal-tags
+   :autolinks               autolinks
+   :autolink-schemes        autolink-schemes
+   :autolink-trailing       autolink-trailing
+   :www-scheme              www-scheme})
+
+(def verbatim
+  "The options that leave text as it's written: no line starts a paragraph
+  by its length, nothing becomes a list, a rule or a link, and text with
+  an element in it is HTML.
+
+      (hiccup \"1. one\\n2. two\" verbatim)
+      ;; => ([:p {} \"1. one\" [:br {}] \"2. two\"])"
+  {:paragraph-length        ##Inf
+   :ordered-list-delimiters #{}
+   :bullet-list-markers     #{}
+   :rule-characters         #{}
+   :inline-tags             #{}
+   :autolinks               #{}})
 
 (defn- options
   "The `opts` with the defaults of the keys that they leave out or give as
@@ -391,16 +503,41 @@
                    :when (some? v)]
                [k v]))))
 
+(defn- text-nodes
+  "The nodes of the plain text `s`, read by its lines with `opts`."
+  [s opts]
+  (plain/blocks (plain/text-lines s) opts))
+
+(defn- html-nodes
+  "The nodes of the HTML `s`, parsed with `opts`. Text on several lines
+  with nothing but :inline-tags in it is read by its lines, like plain
+  text. Other HTML gets an hr for each rule in its text."
+  [s {:keys [max-depth inline-tags rules-in-html?] :as opts}]
+  (let [nodes (tree/build (tokenizer/tokens s) max-depth)
+        lines (when (and (seq inline-tags)
+                         (str/includes? s "\n")
+                         (plain/inline? nodes inline-tags))
+                (plain/node-lines nodes))]
+    (cond
+      (next (remove empty? lines)) (plain/blocks lines opts)
+      rules-in-html?               (plain/ruled nodes opts)
+      :else                        nodes)))
+
 (defn- nodes-of
   "The nodes of `x`, which is a string, a node or nodes. A string is parsed
-  with `opts` when it holds markup, or read as paragraphs when it's plain
-  text or :plain-text?."
-  [x opts]
-  (cond
-    (not (string? x))   (tree/nodes x)
-    (:plain-text? opts) (tree/paragraphs x)
-    (markup? x)         (parse x opts)
-    :else               (tree/paragraphs (tree/decoded x))))
+  with `opts` when it holds markup, or read by its lines when it's plain
+  text or :plain-text?, and its bare addresses become links. Hiccup stays
+  as it's built."
+  [x {:keys [plain-text? autolinks-in-html?] :as opts}]
+  (if (string? x)
+    (let [html? (and (not plain-text?) (markup? x))]
+      (cond-> (cond
+                html?       (html-nodes x opts)
+                plain-text? (text-nodes x opts)
+                :else       (text-nodes (tree/decoded x) opts))
+        (and (autolink/address? x) (or autolinks-in-html? (not html?)))
+        (autolink/linked opts)))
+    (tree/nodes x)))
 
 ;; Most HTML has no base element, and is then not walked for one
 (defn- readable
@@ -536,10 +673,18 @@
   what isn't allowed, unless :trusted-element-fn? is true. An element
   that it returns as it was given is kept.
 
-  Plain text becomes paragraphs with line breaks. Text is decoded, e.g.
-  &lt; is <, so use a renderer that escapes text. With :plain-text?, any
-  string is read as plain text, e.g. a summary that can hold a <, and
-  nothing in it is decoded."
+  Plain text is read by its lines. A blank line starts a paragraph, and so
+  does the line break beside a line of :paragraph-length, while shorter
+  lines in a row keep their line breaks. Numbered or bulleted lines become
+  a list, and a line of dashes an hr. HTML with nothing but :inline-tags
+  in it is read the same way. A bare web or email address becomes a link,
+  and so does one in HTML, where a line of dashes becomes an hr too. The
+  vars from paragraph-length to www-scheme are the options for each of
+  these, and verbatim switches them all off.
+
+  Text is decoded, e.g. &lt; is <, so use a renderer that escapes text.
+  With :plain-text?, any string is read as plain text, e.g. a summary that
+  can hold a <, and nothing in it is decoded."
   ([x]
    (hiccup x {}))
   ([x opts]

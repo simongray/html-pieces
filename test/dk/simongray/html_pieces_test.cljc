@@ -215,8 +215,9 @@
   (testing "plain text becomes paragraphs with breaks"
     (is (= [[:p {} "Line one" [:br {}] "line two"] [:p {} "Second & last"]]
            (html/hiccup "Line one\nline two\n\n\nSecond &amp; last\n")))
-    (is (= [[:p {} "Write to <show@example.com> <3"]] (html/hiccup "Write to <show@example.com> <3"))
-        "an address in angle brackets is no tag"))
+    (is (= [[:p {} "Write to <" [:a {:href "mailto:show@example.com"} "show@example.com"] "> <3"]]
+           (html/hiccup "Write to <show@example.com> <3"))
+        "an address in angle brackets is no tag, but it's a link"))
   (testing "any string as plain text, when :plain-text?"
     (let [summary "Use <b> for bold &amp; more.\n\nThat's all."]
       (is (= [[:p {} "Use <b> for bold &amp; more."] [:p {} "That's all."]]

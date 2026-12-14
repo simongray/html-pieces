@@ -71,11 +71,11 @@ Here's what each of them makes of a piece of HTML:
 
 Both `hiccup` and `sanitize` parse HTML and keep only what's safe, so the
 `<script>` and the `onclick` are gone, and the unclosed `<p>` and `<li>`
-are closed where a browser closes them. Plain text works too: it becomes
-paragraphs and line breaks, so you can give them any field without
-checking what's in it first. Text with a tag in it is read as HTML,
-though, so for a field that's always plain text, e.g. a summary that can
-hold a `<`, pass `{:plain-text? true}`:
+are closed where a browser closes them. Plain text works too: it's read
+by its lines (see [Plain text](#plain-text)), so you can give them any
+field without checking what's in it first. Text with a tag in it is read
+as HTML, though, so for a field that's always plain text, e.g. a summary
+that can hold a `<`, pass `{:plain-text? true}`:
 
 ```clojure
 (html/hiccup "Use <b> for bold." {:plain-text? true})
@@ -214,6 +214,81 @@ distance below it:
 ```
 
 For Markdown with these headings, give `markdown` what `hiccup` returns.
+
+Plain text
+----------
+
+Many fields that may hold HTML hold plain text instead, e.g. the show
+notes of a podcast, and the writer meant more than a run of characters.
+So every function but `parse` and `serialize` reads plain text by its
+lines:
+
+```clojure
+(html/hiccup (str "Tracks:\n"
+                  "1. Intro\n"
+                  "2. Blue Hour\n"
+                  "-----\n"
+                  "More at www.example.com."))
+;; => ([:p {} "Tracks:"]
+;;     [:ol {} [:li {} "Intro"] [:li {} "Blue Hour"]]
+;;     [:hr {}]
+;;     [:p {} "More at "
+;;      [:a {:href "http://www.example.com"} "www.example.com"] "."])
+```
+
+- **Paragraphs.** A blank line starts a paragraph. So does a single line
+  break beside a line of 80 characters or more, since a line that long is
+  prose. Shorter lines in a row stay one paragraph with line breaks, e.g.
+  credits or a tracklist.
+- **Lists.** Two lines or more in a row become a list when they start
+  with the same bullet, or with numbers that count up from 0 or 1. A
+  numbered line alone stays text, e.g. a date such as "24. december".
+- **Rules.** A line of three or more dashes, or of another of the
+  `html/rule-characters`, becomes an `hr`.
+- **Links.** A bare web or email address becomes a link, by the rules of
+  [GitHub Flavored Markdown](https://github.github.com/gfm/#autolinks-extension-),
+  which leave out the punctuation after an address.
+
+Rules and links are made in HTML too, except in a link, in code or in a
+`pre`. A rule there is the only text of a paragraph, or of a line between
+two `<br>`. HTML with nothing but inline elements in it, e.g. text with
+one link, is read by its lines the way plain text is. Hiccup that you've
+built stays as it is.
+
+Each of these has options, whose vars hold the defaults:
+
+- `:paragraph-length` for the paragraphs, where 0 makes every line a
+  paragraph
+- `:list-length`, `:ordered-list-starts`, `:ordered-list-delimiters` and
+  `:bullet-list-markers` for the lists
+- `:rule-characters` and `:rule-length` for the rules
+- `:autolinks`, `:autolink-schemes`, `:autolink-trailing` and
+  `:www-scheme` for the links
+- `:inline-tags` for the elements that text read by its lines can hold,
+  and `:literal-tags` for those whose text gets no rules or links
+- `:rules-in-html?` and `:autolinks-in-html?`, false to make rules or
+  links in plain text alone
+
+For example, to take a numbered list from any start, and to link only
+the addresses that have a scheme:
+
+```clojure
+(html/hiccup "7. Seven\n8. Eight, see www.example.com or https://example.com"
+             {:ordered-list-starts nat-int?
+              :autolinks           #{:url}})
+;; => ([:ol {:start "7"}
+;;      [:li {} "Seven"]
+;;      [:li {} "Eight, see www.example.com or "
+;;       [:a {:href "https://example.com"} "https://example.com"]]])
+```
+
+To leave text as it's written, pass `html/verbatim`, alone or merged
+with the options that you want:
+
+```clojure
+(html/hiccup "1. one\n2. two" html/verbatim)
+;; => ([:p {} "1. one" [:br {}] "2. two"])
+```
 
 Parsing and serializing
 -----------------------

@@ -1,7 +1,6 @@
 (ns ^:no-doc dk.simongray.html-pieces.tree
   "The Hiccup tree of a piece of HTML, built from its tokens by the rules of
-  tree construction in 13.2.6 of the HTML Standard that such pieces need,
-  or from plain text as paragraphs.
+  tree construction in 13.2.6 of the HTML Standard that such pieces need.
 
   TODO: the rules of tree construction that a browser follows and this
   leaves out, by an option or a namespace of their own: formatting that a
@@ -415,21 +414,24 @@
       (apply list (drop 2 (element-at b 0)))
       (recur (close-top! b)))))
 
+;; a loop over the children, since this runs on every node of most HTML
+(defn some-text?
+  "Whether `pred` is true for a text of the parsed node `x`, outside the
+  elements of `tags`."
+  [pred x tags]
+  (if (string? x)
+    (pred x)
+    (and (not (contains? tags (nth x 0)))
+         (let [n (count x)]
+           (loop [i 2]
+             (cond
+               (= n i)                          false
+               (some-text? pred (nth x i) tags) true
+               :else                            (recur (inc i))))))))
+
 (defn decoded
   "The text `s` with its character references decoded and every other
   character kept, as HTML reads the text of a title: the RCDATA state of
   13.2.5.2 of the HTML Standard."
   [s]
   (apply str (tokenizer/tokens s {:state :rcdata})))
-
-(defn paragraphs
-  "The plain text `s` as paragraphs, with blank lines between them and line
-  breaks within."
-  [s]
-  (let [text (whitespace/strip s)]
-    (apply list (for [paragraph (str/split text #"\n[\t\n\f\r ]*\n")
-                      :let  [lines (->> (str/split-lines paragraph)
-                                        (map whitespace/strip)
-                                        (remove whitespace/blank?))]
-                      :when (seq lines)]
-                  (into [:p {}] (interpose [:br {}] lines))))))

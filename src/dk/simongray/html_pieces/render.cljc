@@ -2,6 +2,7 @@
   "Hiccup rendered as text: a walk that renders each text and element by
   the functions that it's given, and the functions for plain text."
   (:require [clojure.string :as str]
+            [dk.simongray.html-pieces.autolink :as autolink]
             [dk.simongray.html-pieces.entities :as entities]
             [dk.simongray.html-pieces.tokenizer :as tokenizer]
             [dk.simongray.html-pieces.tree :as tree]
@@ -291,12 +292,15 @@
   "The plain text of the element of `tag` and `attrs`, whose children
   render as `inner`, in the context `ctx`."
   [[tag attrs] inner ctx]
-  (let [href   (when (:links? ctx)
-                 (some-> (url/checked (:url-fn ctx)
-                                      (:allowed-schemes ctx)
-                                      (:href attrs))
-                         (str/replace #"[\t\n\r]" "")))
-        shown? (and href (not= (whitespace/strip inner) href))]
+  (let [checked #(some-> (url/checked (:url-fn ctx) (:allowed-schemes ctx) %)
+                         (str/replace #"[\t\n\r]" ""))
+        href    (when (:links? ctx)
+                  (checked (:href attrs)))
+        text    (whitespace/strip inner)
+        ;; an address that's the text of its own link isn't said twice
+        shown?  (and href
+                     (not= href text)
+                     (not= href (checked (autolink/address text ctx))))]
     (cond
       (= :br tag)                  "\n"
       (= :hr tag)                  "\n\n"
